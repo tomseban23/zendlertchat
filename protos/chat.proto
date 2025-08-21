@@ -1,0 +1,128 @@
+syntax = "proto3";
+
+package chat;
+
+import "google/protobuf/empty.proto";
+
+// =====================
+//       SERVICES
+// =====================
+
+service ChatService {
+  // Create a message (content must be ciphertext, not plaintext)
+  rpc SendMessage (SendMessageRequest) returns (google.protobuf.Empty);
+
+  // Stream historical messages with date labels (for initial load)
+  rpc ReceiveMessages (ReceiveMessagesRequest) returns (stream MessageHistoryEvent);
+
+  // Update message status: "sent" | "delivered" | "read"
+  rpc UpdateMessageStatus (UpdateStatusRequest) returns (google.protobuf.Empty);
+
+  // Bi-di stream for live messages + presence
+  rpc ChatStream (stream ClientEvent) returns (stream ServerEvent);
+
+  // Recent contacts (like WhatsApp list)
+  rpc GetContacts (ContactRequest) returns (ContactList);
+}
+
+// =====================
+//       REQUESTS
+// =====================
+
+// E2EE: client sends ciphertext + nonce
+message SendMessageRequest {
+  string content   = 1; // base64 ciphertext (AES-GCM)
+  int32  senderId  = 2;
+  int32  receiverId= 3;
+  string nonce     = 4; // base64 12-byte nonce (NON-BREAKING ADD)
+}
+
+message ReceiveMessagesRequest {
+  int32 userId = 1;
+}
+
+message UpdateStatusRequest {
+  int32  messageId = 1;
+  string status    = 2; // "sent" | "delivered" | "read"
+}
+
+// =====================
+//   HISTORY STREAMING
+// =====================
+
+// E2EE-aware message shape returned from server
+message Message {
+  int32  id         = 1;
+  string content    = 2; // base64 ciphertext
+  int32  senderId   = 3;
+  int32  receiverId = 4;
+  string timestamp  = 5; // ISO-8601
+  string status     = 6; // "sent" | "delivered" | "read"
+  string nonce      = 7; // base64 12-byte nonce (NON-BREAKING ADD)
+}
+
+message MessageDateLabel {
+  string date = 1; // "Today", "Yesterday", or "Aug 5, 2025"
+}
+
+message MessageHistoryEvent {
+  oneof event {
+    Message         message   = 1;
+    MessageDateLabel dateLabel = 2;
+  }
+}
+
+// =====================
+//       LIVE STREAM
+// =====================
+
+message ClientEvent {
+  oneof event {
+    Heartbeat heartbeat = 1;
+  }
+}
+
+message Heartbeat {
+  int32  userId         = 1;
+  string timestamp      = 2; // ISO-8601
+  optional int32 activeChatWith = 3; // userId currently chatting with
+}
+
+message ServerEvent {
+  oneof event {
+    Message       message  = 1; // live message pushed to client
+    PresenceUpdate presence = 2; // presence snapshot
+  }
+}
+
+// =====================
+//        PRESENCE
+// =====================
+
+message User {
+  int32  id       = 1;
+  string username = 2;
+}
+
+message PresenceUpdate {
+  repeated User users = 1; // currently online users
+}
+
+// =====================
+//        CONTACTS
+// =====================
+
+message ContactRequest {
+  int32 userId = 1;
+}
+
+message Contact {
+  int32  id          = 1;
+  string username    = 2;
+  string lastMessage = 3; // still ciphertext unless you decrypt client-side from history
+  string timestamp   = 4; // ISO-8601
+}
+
+message ContactList {
+  repeated Contact contacts = 1;
+}
